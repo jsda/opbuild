@@ -127,9 +127,8 @@ sudo tar -xJf "$ZIG_ARCHIVE" -C /usr/local
 sudo ln -sfn "/usr/local/$ZIG_DIR/zig" /usr/local/bin/zig
 echo "Installed Zig: $(zig version)"
 
-# vmlinux-btf
-UPDATE_PACKAGE "vmlinux-btf" "QiuSimons/vmlinux-btf" "master"
-sudo apt-get install -y dwarves # vmlinux-btf
+# Kernel-native CONFIG_DEBUG_INFO_BTF requires host pahole (dwarves).
+sudo apt-get install -y dwarves
 
 UPDATE_PACKAGE "momo" "nikkinikki-org/OpenWrt-momo" "main"
 UPDATE_PACKAGE "nikki" "nikkinikki-org/OpenWrt-nikki" "main"

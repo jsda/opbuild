@@ -246,10 +246,11 @@ CONFIG_PACKAGE_luci-proto-wireguard=y
 # CONFIG_PACKAGE_honk=y
 CONFIG_PACKAGE_luci-app-honk=y
 
-# CONFIG_DEBUG_INFO_BTF=y
-# CONFIG_FUNCTION_TRACER=y
-# CONFIG_DYNAMIC_FTRACE=y
-CONFIG_PACKAGE_vmlinux-btf=y # 以上3个内核参数与此包二选一
+# Use the kernel's native BTF for CO-RE/eBPF; do not build the external generator.
+CONFIG_DEBUG_INFO_BTF=y
+# CONFIG_FUNCTION_TRACER is not set
+# CONFIG_DYNAMIC_FTRACE is not set
+# CONFIG_PACKAGE_vmlinux-btf is not set
 
 ## =========================
 ## 系统参数
