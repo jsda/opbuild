@@ -243,7 +243,7 @@ jobs:
           echo -e "当前可用空间\n $(df -hT)" >> "$GITHUB_STEP_SUMMARY"
           echo -e "编译占用大小\n $(du -h --max-depth=1)" >> "$GITHUB_STEP_SUMMARY"
 
-         # 删除过时源码
+          # 删除过时源码
           ./scripts/dl_cleanup.py ./dl
 
       - name: Upload artifact
