@@ -1,0 +1,301 @@
+name: Build
+
+# All build/release/cleanup behavior reads its configuration from builder.yml.
+# The cron schedule below is the only knob that cannot be expressed there
+# (GitHub Actions cron values must be static strings in this file).
+on:
+  workflow_dispatch:
+#  schedule:
+#    - cron: "20 5 * * 6"
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  UPSTREAM_REPO: JuliusBairaktaris/openwrt-ppe-nss
+  UPSTREAM_BRANCH: ppe-nss
+  NSS_REPO: JuliusBairaktaris/nss-packages
+  NSS_BRANCH: ppe-nss
+  DEVICE: jdcloud_re-ss-01
+  RELEASE_PREFIX: jdcloud # 标签格式 = <前缀>-<UTC 时间戳>-<运行 ID>
+  ARTIFACT_RETENTION_DAYS: 7  # GitHub Actions 构建产物的保留天数（与 release 本身分开）
+  KEEP: 6 # 保留最新的发布数量（更旧的会被删除）
+  BUILD_DIR: /builder # 自定义变量
+
+jobs:
+
+  check-updates:
+    name: Check upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      build_required: ${{ steps.check.outputs.build_required }}
+      main_sha: ${{ steps.check.outputs.main_sha }}
+      nss_sha: ${{ steps.check.outputs.nss_sha }}
+    steps:
+      - id: check
+        run: |
+          set -euo pipefail
+          main_sha=$(gh api "repos/${UPSTREAM_REPO}/commits/${UPSTREAM_BRANCH}" --jq .sha)
+          nss_sha=$(gh api "repos/${NSS_REPO}/commits/${NSS_BRANCH}" --jq .sha)
+
+          latest_release_body=$(gh release view --repo "${GITHUB_REPOSITORY}" --json body --jq .body 2>/dev/null || echo "")
+
+          build_required=true
+          if [[ "${GITHUB_EVENT_NAME}" != "workflow_dispatch" ]] \
+             && [[ "$latest_release_body" == *"$main_sha"* ]] \
+             && [[ "$latest_release_body" == *"$nss_sha"* ]]; then
+            build_required=false
+          fi
+
+          {
+            echo "## Upstream check"
+            echo "- upstream: \`${UPSTREAM_REPO}@${UPSTREAM_BRANCH}\` -> \`${main_sha}\`"
+            echo "- nss:      \`${NSS_REPO}@${NSS_BRANCH}\` -> \`${nss_sha}\`"
+            echo "- build_required: **${build_required}**"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "build_required=$build_required"
+            echo "main_sha=$main_sha"
+            echo "nss_sha=$nss_sha"
+          } >>"$GITHUB_OUTPUT"
+
+  build:
+    name: Build firmware
+    needs: [check-updates]
+    if: needs.check-updates.outputs.build_required == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300 # 超时时间（分钟）
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MAIN_SHA: ${{ needs.check-updates.outputs.main_sha }}
+      NSS_SHA: ${{ needs.check-updates.outputs.nss_sha }}
+    outputs:
+      RELEASE_TAG: ${{ steps.release.outputs.RELEASE_TAG }}
+    steps:
+      - name: Free disk space # 自定义变量
+        uses: jsda/repo@free-disk-space
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          remove_tool_cache: true
+          remove_swap: true
+          remove_packages: "azure-cli google-cloud-cli microsoft-edge-stable google-chrome-stable firefox postgresql* temurin-* *llvm* mysql* dotnet-sdk-*"
+          remove_packages_one_command: true
+          remove_folders: "/usr/share/az* /usr/local/lib/node_modules /usr/local/share/chromium /usr/local/share/powershell /usr/local/aws-cli /usr/local/aws-sam-cli /usr/share/gradle /opt/pipx"
+          rm_cmd: "rmz" # Use 'rmz' for faster deletion (default: 'rm')
+          rmz_version: "3.2.0" # rmz使用时指定版本
+          testing: false
+
+      - name: Ensure build path # 自定义变量
+        run: |
+          sudo mkdir -p "${{ env.BUILD_DIR }}"
+          sudo chown -R "$USER:$USER" "${{ env.BUILD_DIR }}"
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git \
+            libncurses5-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev file wget
+
+          echo -e "当前可用空间\n $(df -hT)" >> "$GITHUB_STEP_SUMMARY"  # 自定义变量
+
+      - name: Checkout OpenWrt source
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: ${{ env.MAIN_SHA }}
+          fetch-depth: 0
+          path: openwrt
+
+      - name: Checkout builder repo
+        uses: actions/checkout@v7
+        with:
+          path: builder
+
+      - name: Move source # 自定义变量
+        run: |
+          sudo rsync -a openwrt/ "${{ env.BUILD_DIR }}/"
+
+      # =========================
+      # ✅ 缓存（优化核心）
+      # =========================
+      - name: Cache dl # 自定义变量
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ env.BUILD_DIR }}/dl
+          key: dl-${{ runner.os }}-${{ env.MAIN_SHA }}
+          restore-keys: |
+            dl-${{ runner.os }}-
+            dl-
+
+      - name: Cache toolchain # 自定义变量
+        id: cache_toolchain
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ env.BUILD_DIR }}/staging_dir/host*
+            ${{ env.BUILD_DIR }}/staging_dir/tool*
+          key: toolchain-${{ env.RELEASE_PREFIX }}-${{ env.MAIN_SHA }}
+          restore-keys: |
+            toolchain-${{ env.RELEASE_PREFIX }}-
+
+      - name: Cache ccache # 自定义变量
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ env.BUILD_DIR }}/.ccache
+          key: ccache-${{ env.RELEASE_PREFIX }}-${{ env.MAIN_SHA }}
+          restore-keys: |
+            ccache-${{ env.RELEASE_PREFIX }}-
+
+      - name: Fix Toolchain Timestamp # 自定义变量
+        if: steps.cache_toolchain.outputs.cache-hit == 'true'
+        run: |
+          echo "Fixing toolchain stamps..."
+          find "${{ env.BUILD_DIR }}/staging_dir/tool"* -name "*.stamp*" -exec touch {} + || true
+
+          echo "Enabling ccache..."
+          export CCACHE_DIR=${{ env.BUILD_DIR }}/.ccache
+          export CCACHE_MAXSIZE=5G
+          export CCACHE_COMPRESS=1
+          export CCACHE_BASEDIR=${{ env.BUILD_DIR }}
+          export CCACHE_HASHDIR=1
+          export CCACHE_SLOPPINESS=time_macros,file_macro,locale
+          ccache -M $CCACHE_MAXSIZE || true
+          echo "ccache 缓存命中率" >> "$GITHUB_STEP_SUMMARY"
+          ccache -s  >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Prepare build environment
+        working-directory: ${{ env.BUILD_DIR }} # 自定义变量
+        env:
+          OPENWRT_DIR: ${{ env.BUILD_DIR }} # 自定义变量
+          BUILDER_REPO: ${{ github.workspace }}/builder
+          DEVICE_DIR: ${{ env.DEVICE }}
+        run: |
+          bash ${{ github.workspace }}/builder/scripts/prepare-build.sh  # 自定义变量
+          chmod +x ${{ github.workspace }}/builder/scripts/*.sh
+
+          cp feeds.conf.default feeds.conf
+          echo "src-git nss https://github.com/JuliusBairaktaris/nss-packages.git;ppe-nss" >> feeds.conf
+
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+          cd package
+          bash "$GITHUB_WORKSPACE/builder/scripts/packages.sh"
+          cd ..
+
+          cp "$BUILDER_REPO/$DEVICE_DIR/config" .config
+          make defconfig
+
+          rsync -a "$BUILDER_REPO/$DEVICE_DIR/files/" files/
+
+      - name: Set reproducible-build env
+        working-directory: ${{ env.BUILD_DIR }} # 自定义变量
+        run: |
+          set -euo pipefail
+          {
+            echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)"
+            echo "TZ=UTC"
+            echo "LC_ALL=C"
+            echo "KBUILD_BUILD_USER=builder"
+            echo "KBUILD_BUILD_HOST=github"
+          } >>"$GITHUB_ENV"
+
+      - name: Download sources
+        working-directory: ${{ env.BUILD_DIR }} # 自定义变量
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            make download -j"$(nproc)" V=s && break
+            echo "Download attempt $attempt failed; retrying..."
+            sleep 5
+          done
+
+      - name: Build
+        working-directory: ${{ env.BUILD_DIR }} # 自定义变量
+        run: |
+          set -euo pipefail
+          if ! make -j"$(nproc)"; then
+            echo "::warning::Parallel build failed; retrying single-threaded for diagnostics"
+            make -j1 V=s
+          fi
+
+          # 自定义变量
+          mkdir -p upload
+          find ./bin/targets/ -type d -name packages -exec rm -rf {} +
+          find ./bin/targets/ -type f -exec mv -f {} ./upload/ \;
+
+          echo -e "当前可用空间\n $(df -hT)" >> "$GITHUB_STEP_SUMMARY"
+          echo -e "编译占用大小\n $(du -h --max-depth=1)" >> "$GITHUB_STEP_SUMMARY"
+
+          # 自定义变量 删除过时源码
+          ./scripts/dl_cleanup.py ./dl
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.DEVICE }}-images
+          path: ${{ env.BUILD_DIR }}/upload # 自定义变量
+          if-no-files-found: error
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
+
+      - name: Publish release
+        id: release
+        run: |
+          set -euo pipefail
+          date=$(date -u +%F)
+          timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+          tag_name="${RELEASE_PREFIX}-${timestamp}-${GITHUB_RUN_ID}"
+          echo "RELEASE_TAG=$tag_name" >>"$GITHUB_OUTPUT"
+
+          {
+            echo "## OpenWrt Build"
+            echo "- **Date**: $date"
+            echo "- **Device**: \`${DEVICE}\`"
+            echo "- **Upstream**: \`${MAIN_SHA}\`"
+            echo "- **NSS**: \`${NSS_SHA}\`"
+            echo "- **Trigger**: \`${GITHUB_EVENT_NAME}\`"
+          } >release_notes.md
+
+          mapfile -t assets < <(find "${{ env.BUILD_DIR }}/upload" -type f -not -path "*/packages/*")  # 自定义变量
+          gh release create "$tag_name" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "OpenWrt Build $date" \
+            --notes-file release_notes.md \
+            "${assets[@]}"
+
+          {
+            echo "## Release"
+            echo "- tag: \`${tag_name}\`"
+            echo "- assets: ${#assets[@]}"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Prune old releases
+        env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        KEEP: ${{ env.KEEP }}
+        CURRENT_TAG: ${{ env.RELEASE_TAG }}
+        ARTIFACT_RETENTION_DAYS: ${{ env.ARTIFACT_RETENTION_DAYS }}
+        run: |
+          bash scripts/prune-releases.sh
+          bash scripts/prune-workflows.sh  # 自定义变量
