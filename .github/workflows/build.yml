@@ -200,10 +200,22 @@ jobs:
           bash "$GITHUB_WORKSPACE/builder/scripts/packages.sh"
           cd ..
 
-          cp "$BUILDER_REPO/$DEVICE_DIR/config" .config
+          DEVICE_CONFIG_DIR="$BUILDER_REPO/devices/$DEVICE_DIR"
+          if [[ ! -f "$DEVICE_CONFIG_DIR/config" ]]; then
+            echo "::error::Device config not found: $DEVICE_CONFIG_DIR/config"
+            exit 1
+          fi
+
+          cp "$DEVICE_CONFIG_DIR/config" .config
           make defconfig
 
-          rsync -a "$BUILDER_REPO/$DEVICE_DIR/files/" files/
+          # Device-specific overlay files are optional.
+          mkdir -p files
+          if [[ -d "$DEVICE_CONFIG_DIR/files" ]]; then
+            rsync -a "$DEVICE_CONFIG_DIR/files/" files/
+          else
+            echo "No device overlay directory found; skipping files overlay."
+          fi
 
       - name: Set reproducible-build env
         working-directory: ${{ env.BUILD_DIR }}
