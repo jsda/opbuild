@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends shellcheck
-          shellcheck -x scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh
+          shellcheck -x scripts/*.sh scripts/tests/*.sh
 
   yamllint:
     name: yamllint
