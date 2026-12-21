@@ -18,7 +18,7 @@ UPDATE_PACKAGE() {
 	local PKG_LIST
 	local EXTRA_LIST=()
 	if [ -n "${5:-}" ]; then
-		read -r -a EXTRA_LIST <<< "$5"
+		read -r -a EXTRA_LIST <<<"$5"
 	fi
 	PKG_LIST=("$PKG_NAME" "${EXTRA_LIST[@]}")
 
@@ -36,7 +36,7 @@ UPDATE_PACKAGE() {
 			while read -r DIR; do
 				[ -n "$DIR" ] && rm -rf "$DIR"
 				echo "Delete directory: $DIR"
-			done <<< "$FOUND_DIRS"
+			done <<<"$FOUND_DIRS"
 		else
 			echo "Not found directory: $NAME"
 		fi
@@ -70,7 +70,7 @@ rm -rf ../feeds/packages/net/{momo,dae*,honk*}
 UPDATE_PACKAGE "honk" "QiuSimons/luci-app-honk" "master"
 # 构建 honk-core 需要 Rust、Zig 和 bpf-linker。以下命令以 Ubuntu/Debian x86_64 为例：
 sudo apt-get install -y clang llvm libbpf-dev cmake libclang-dev zstd \
-  make perl file binutils git curl xz-utils pkg-config ca-certificates jq
+	make perl file binutils git curl xz-utils pkg-config ca-certificates jq
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
 . "$HOME/.cargo/env"
 
@@ -78,7 +78,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profil
 eval "$(./luci-app-honk/honk/honk_toolchain.sh)"
 
 curl -fsSL -o /tmp/bpf-linker.tar.zst \
-  "https://github.com/aya-rs/bpf-linker/releases/download/v${BPF_LINKER_VERSION}/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+	"https://github.com/aya-rs/bpf-linker/releases/download/v${BPF_LINKER_VERSION}/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
 echo "${BPF_LINKER_SHA256}  /tmp/bpf-linker.tar.zst" | sha256sum -c -
 sudo tar --zstd -xf /tmp/bpf-linker.tar.zst -C /usr/local/bin
 
@@ -88,8 +88,8 @@ ZIG_ARCHIVE="/tmp/zig.tar.xz"
 
 echo "Fetching latest stable Zig release..."
 curl --fail --location --silent --show-error \
-  --retry 3 --retry-delay 3 \
-  -o "$ZIG_INDEX_FILE" "https://ziglang.org/download/index.json"
+	--retry 3 --retry-delay 3 \
+	-o "$ZIG_INDEX_FILE" "https://ziglang.org/download/index.json"
 
 ZIG_RELEASE=$(jq -cer '
   to_entries
@@ -104,29 +104,30 @@ ZIG_RELEASE=$(jq -cer '
   | {version: $version, tarball: .tarball, shasum: .shasum}
 ' "$ZIG_INDEX_FILE")
 
-ZIG_VERSION=$(jq -r '.version' <<< "$ZIG_RELEASE")
-ZIG_URL=$(jq -r '.tarball' <<< "$ZIG_RELEASE")
-ZIG_SHA256=$(jq -r '.shasum' <<< "$ZIG_RELEASE")
+ZIG_VERSION=$(jq -r '.version' <<<"$ZIG_RELEASE")
+ZIG_URL=$(jq -r '.tarball' <<<"$ZIG_RELEASE")
+ZIG_SHA256=$(jq -r '.shasum' <<<"$ZIG_RELEASE")
 
 echo "Installing Zig $ZIG_VERSION"
 echo "Zig URL: $ZIG_URL"
 
 curl --fail --location --silent --show-error \
-  --retry 3 --retry-delay 3 \
-  -o "$ZIG_ARCHIVE" "$ZIG_URL"
+	--retry 3 --retry-delay 3 \
+	-o "$ZIG_ARCHIVE" "$ZIG_URL"
 
 echo "$ZIG_SHA256  $ZIG_ARCHIVE" | sha256sum -c -
 
 ZIG_DIR=$(tar -tJf "$ZIG_ARCHIVE" | sed -n '1{s,/.*,,;p;}')
 if [[ -z "$ZIG_DIR" || "$ZIG_DIR" != zig-* ]]; then
-  echo "Invalid Zig archive layout." >&2
-  exit 1
+	echo "Invalid Zig archive layout." >&2
+	exit 1
 fi
 
 sudo tar -xJf "$ZIG_ARCHIVE" -C /usr/local
 sudo ln -sfn "/usr/local/$ZIG_DIR/zig" /usr/local/bin/zig
 echo "Installed Zig: $(zig version)"
 
+# UPDATE_PACKAGE "vmlinux-btf" "QiuSimons/vmlinux-btf" "master"
 # Kernel-native CONFIG_DEBUG_INFO_BTF requires host pahole (dwarves).
 sudo apt-get install -y dwarves
 
@@ -137,7 +138,7 @@ UPDATE_PACKAGE "luci-app-tailscale" "asvow/luci-app-tailscale" "main"
 
 UPDATE_PACKAGE "diskman" "lisaac/luci-app-diskman" "master"
 
-echo -e "当前\n $(ls -hl ./)" >> "$GITHUB_STEP_SUMMARY"
+echo -e "当前\n $(ls -hl ./)" >>"$GITHUB_STEP_SUMMARY"
 
 # =========================
 # 更新软件包版本
@@ -163,8 +164,8 @@ UPDATE_VERSION() {
 		PKG_REPO=$(grep -Po "PKG_SOURCE_URL:=https://.*github.com/\K[^/]+/[^/]+(?=.*)" "$PKG_FILE")
 
 		local PKG_TAG
-		PKG_TAG=$(curl -fsSL "https://api.github.com/repos/$PKG_REPO/releases" \
-			| jq -r "map(select(.prerelease == $PKG_MARK)) | first | .tag_name" || echo "")
+		PKG_TAG=$(curl -fsSL "https://api.github.com/repos/$PKG_REPO/releases" |
+			jq -r "map(select(.prerelease == $PKG_MARK)) | first | .tag_name" || echo "")
 
 		local OLD_VER OLD_URL OLD_FILE OLD_HASH
 		OLD_VER=$(grep -Po "PKG_VERSION:=\K.*" "$PKG_FILE")
@@ -176,10 +177,10 @@ UPDATE_VERSION() {
 		PKG_URL=$([[ "$OLD_URL" == *"releases"* ]] && echo "${OLD_URL%/}/$OLD_FILE" || echo "${OLD_URL%/}")
 
 		local NEW_VER
-		NEW_VER=$(sed -E 's/[^0-9]+/\./g; s/^\.|\.$//g' <<< "$PKG_TAG")
+		NEW_VER=$(sed -E 's/[^0-9]+/\./g; s/^\.|\.$//g' <<<"$PKG_TAG")
 
 		local NEW_URL
-		NEW_URL=$(sed "s/\$(PKG_VERSION)/$NEW_VER/g; s/\$(PKG_NAME)/$PKG_NAME/g" <<< "$PKG_URL")
+		NEW_URL=$(sed "s/\$(PKG_VERSION)/$NEW_VER/g; s/\$(PKG_NAME)/$PKG_NAME/g" <<<"$PKG_URL")
 
 		local NEW_HASH
 		NEW_HASH=$(curl -fsSL "$NEW_URL" | sha256sum | cut -d ' ' -f 1)
@@ -195,7 +196,7 @@ UPDATE_VERSION() {
 			echo "$PKG_FILE version is already the latest!"
 		fi
 
-	done <<< "$PKG_FILES"
+	done <<<"$PKG_FILES"
 }
 
 # =========================
