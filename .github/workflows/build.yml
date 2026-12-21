@@ -25,7 +25,7 @@ env:
   RELEASE_PREFIX: jdcloud # 标签格式 = <前缀>-<UTC 时间戳>-<运行 ID>
   ARTIFACT_RETENTION_DAYS: 7  # GitHub Actions 构建产物的保留天数（与 release 本身分开）
   KEEP: 6 # 保留最新的发布数量（更旧的会被删除）
-  BUILD_DIR: /builder # 自定义变量
+  BUILD_DIR: /builder
 
 jobs:
 
@@ -84,7 +84,7 @@ jobs:
       MAIN_SHA: ${{ needs.check-updates.outputs.main_sha }}
       NSS_SHA: ${{ needs.check-updates.outputs.nss_sha }}
     steps:
-      - name: Free disk space # 自定义变量
+      - name: Free disk space
         uses: jsda/repo@free-disk-space
         with:
           remove_android: true
@@ -99,7 +99,7 @@ jobs:
           rmz_version: "3.2.0" # rmz使用时指定版本
           testing: false
 
-      - name: Ensure build path # 自定义变量
+      - name: Ensure build path
         run: |
           sudo mkdir -p "${{ env.BUILD_DIR }}"
           sudo chown -R "$USER:$USER" "${{ env.BUILD_DIR }}"
@@ -112,7 +112,7 @@ jobs:
             build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git \
             libncurses5-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev file wget
 
-          echo -e "当前可用空间\n $(df -hT)" >> "$GITHUB_STEP_SUMMARY"  # 自定义变量
+          echo -e "当前可用空间\n $(df -hT)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Checkout OpenWrt source
         uses: actions/checkout@v7
@@ -127,14 +127,14 @@ jobs:
         with:
           path: builder
 
-      - name: Move source # 自定义变量
+      - name: Move source
         run: |
           sudo rsync -a openwrt/ "${{ env.BUILD_DIR }}/"
 
       # =========================
       # ✅ 缓存（优化核心）
       # =========================
-      - name: Cache dl # 自定义变量
+      - name: Cache dl
         uses: actions/cache@v6
         with:
           path: |
@@ -144,7 +144,7 @@ jobs:
             dl-${{ runner.os }}-
             dl-
 
-      - name: Cache toolchain # 自定义变量
+      - name: Cache toolchain
         id: cache_toolchain
         uses: actions/cache@v6
         with:
@@ -155,7 +155,7 @@ jobs:
           restore-keys: |
             toolchain-${{ env.RELEASE_PREFIX }}-
 
-      - name: Cache ccache # 自定义变量
+      - name: Cache ccache
         uses: actions/cache@v6
         with:
           path: |
@@ -164,7 +164,7 @@ jobs:
           restore-keys: |
             ccache-${{ env.RELEASE_PREFIX }}-
 
-      - name: Fix Toolchain Timestamp # 自定义变量
+      - name: Fix Toolchain Timestamp
         if: steps.cache_toolchain.outputs.cache-hit == 'true'
         run: |
           echo "Fixing toolchain stamps..."
@@ -182,13 +182,12 @@ jobs:
           ccache -s  >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Prepare build environment
-        working-directory: ${{ env.BUILD_DIR }} # 自定义变量
+        working-directory: ${{ env.BUILD_DIR }}
         env:
-          OPENWRT_DIR: ${{ env.BUILD_DIR }} # 自定义变量
+          OPENWRT_DIR: ${{ env.BUILD_DIR }}
           BUILDER_REPO: ${{ github.workspace }}/builder
           DEVICE_DIR: ${{ env.DEVICE }}
         run: |
-          bash ${{ github.workspace }}/builder/scripts/prepare-build.sh  # 自定义变量
           chmod +x ${{ github.workspace }}/builder/scripts/*.sh
 
           cp feeds.conf.default feeds.conf
@@ -207,7 +206,7 @@ jobs:
           rsync -a "$BUILDER_REPO/$DEVICE_DIR/files/" files/
 
       - name: Set reproducible-build env
-        working-directory: ${{ env.BUILD_DIR }} # 自定义变量
+        working-directory: ${{ env.BUILD_DIR }}
         run: |
           set -euo pipefail
           {
@@ -219,7 +218,7 @@ jobs:
           } >>"$GITHUB_ENV"
 
       - name: Download sources
-        working-directory: ${{ env.BUILD_DIR }} # 自定义变量
+        working-directory: ${{ env.BUILD_DIR }}
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
@@ -229,7 +228,7 @@ jobs:
           done
 
       - name: Build
-        working-directory: ${{ env.BUILD_DIR }} # 自定义变量
+        working-directory: ${{ env.BUILD_DIR }}
         run: |
           set -euo pipefail
           if ! make -j"$(nproc)"; then
@@ -237,7 +236,7 @@ jobs:
             make -j1 V=s
           fi
 
-          # 自定义变量
+
           mkdir -p upload
           find ./bin/targets/ -type d -name packages -exec rm -rf {} +
           find ./bin/targets/ -type f -exec mv -f {} ./upload/ \;
@@ -245,14 +244,14 @@ jobs:
           echo -e "当前可用空间\n $(df -hT)" >> "$GITHUB_STEP_SUMMARY"
           echo -e "编译占用大小\n $(du -h --max-depth=1)" >> "$GITHUB_STEP_SUMMARY"
 
-          # 自定义变量 删除过时源码
+         删除过时源码
           ./scripts/dl_cleanup.py ./dl
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.DEVICE }}-images
-          path: ${{ env.BUILD_DIR }}/upload # 自定义变量
+          path: ${{ env.BUILD_DIR }}/upload
           if-no-files-found: error
           retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
@@ -274,7 +273,7 @@ jobs:
             echo "- **Trigger**: \`${GITHUB_EVENT_NAME}\`"
           } >release_notes.md
 
-          mapfile -t assets < <(find "${{ env.BUILD_DIR }}/upload" -type f -not -path "*/packages/*")  # 自定义变量
+          mapfile -t assets < <(find "${{ env.BUILD_DIR }}/upload" -type f -not -path "*/packages/*")
           gh release create "$tag_name" \
             --repo "$GITHUB_REPOSITORY" \
             --title "OpenWrt Build $date" \
@@ -296,4 +295,4 @@ jobs:
           ARTIFACT_RETENTION_DAYS: ${{ env.ARTIFACT_RETENTION_DAYS }}
         run: |
           bash scripts/prune-releases.sh
-          bash scripts/prune-workflows.sh  # 自定义变量
+          bash scripts/prune-workflows.sh
