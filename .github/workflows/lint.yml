@@ -56,7 +56,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends yamllint
           yamllint -d "{extends: default, rules: {line-length: disable, document-start: disable, truthy: {check-keys: false}}}" \
-            builder.yml .github/workflows/
+            .github/workflows/
 
   prune-tests:
     name: prune-releases tests

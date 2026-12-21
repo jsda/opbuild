@@ -83,7 +83,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       MAIN_SHA: ${{ needs.check-updates.outputs.main_sha }}
       NSS_SHA: ${{ needs.check-updates.outputs.nss_sha }}
-      RELEASE_TAG: ${{ steps.release.outputs.RELEASE_TAG }}
     steps:
       - name: Free disk space # 自定义变量
         uses: jsda/repo@free-disk-space
@@ -293,7 +292,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           KEEP: ${{ env.KEEP }}
-          CURRENT_TAG: ${{ env.RELEASE_TAG }}
+          CURRENT_TAG: ${{ steps.release.outputs.RELEASE_TAG }}
           ARTIFACT_RETENTION_DAYS: ${{ env.ARTIFACT_RETENTION_DAYS }}
         run: |
           bash scripts/prune-releases.sh
