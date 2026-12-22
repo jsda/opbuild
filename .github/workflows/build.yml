@@ -203,7 +203,7 @@ jobs:
 
           image_profile = Path("target/linux/qualcommax/image/ipq60xx.mk")
           source = image_profile.read_text()
-          marker = "define Device/jdcloud_re-ss-01\\n"
+          marker = "define Device/jdcloud_re-ss-01\n"
           start = source.find(marker)
           if start < 0:
               raise SystemExit(f"Device profile not found in {image_profile}")
