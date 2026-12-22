@@ -196,6 +196,32 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+          # RE-SS-01 has a 32 MiB kernel partition. The upstream profile
+          # still declares 6144k, which rejects the current 6.5 MiB FIT image.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          image_profile = Path("target/linux/qualcommax/image/ipq60xx.mk")
+          source = image_profile.read_text()
+          marker = "define Device/jdcloud_re-ss-01\\n"
+          start = source.find(marker)
+          if start < 0:
+              raise SystemExit(f"Device profile not found in {image_profile}")
+          end = source.find("endef", start)
+          if end < 0:
+              raise SystemExit(f"Unterminated RE-SS-01 profile in {image_profile}")
+          block = source[start:end]
+          old_size = "KERNEL_SIZE := 6144k"
+          if block.count(old_size) != 1:
+              raise SystemExit(
+                  "Expected exactly one RE-SS-01 KERNEL_SIZE := 6144k; "
+                  "upstream profile changed, refusing an unsafe patch"
+              )
+          block = block.replace(old_size, "KERNEL_SIZE := 32768k", 1)
+          image_profile.write_text(source[:start] + block + source[end:])
+          print("RE-SS-01 KERNEL_SIZE set to 32768k (32 MiB)")
+          PY
+
           cd package
           bash "$GITHUB_WORKSPACE/builder/scripts/packages.sh"
           cd ..
