@@ -139,8 +139,6 @@ UPDATE_PACKAGE "luci-app-tailscale" "asvow/luci-app-tailscale" "main"
 
 UPDATE_PACKAGE "diskman" "lisaac/luci-app-diskman" "master"
 
-echo -e "当前\n $(ls -hl ./)" >>"$GITHUB_STEP_SUMMARY"
-
 # =========================
 # 更新软件包版本
 # =========================
