@@ -4,14 +4,20 @@
 
 ## 上游项目
 
-本项目基于以下上游项目构建，感谢原作者及相关开发者的维护：
+本项目参考并基于以下上游项目构建，感谢原作者及相关开发者的持续维护：
 
-| 项目 | 作用 |
+| 项目 | 定位与用途 |
 | --- | --- |
-| [openwrt-ppe-nss](https://github.com/JuliusBairaktaris/openwrt-ppe-nss) | OpenWrt 源码基础，提供 Qualcomm PPE/NSS 硬件卸载相关支持。本仓库当前使用 `ppe-nss` 分支。 |
-| [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) | 上游固件构建项目，提供设备配置、构建流程和固件集成方面的参考。 |
+| [openwrt-ppe-nss](https://github.com/JuliusBairaktaris/openwrt-ppe-nss) | **OpenWrt 源码上游**。基于 OpenWrt 集成 Qualcomm PPE/NSS 硬件卸载支持，涉及路由/NAT、PPPoE、VLAN、桥接、SQM 及 NSS Wi-Fi 等功能。本仓库当前从其 `ppe-nss` 分支获取源码。 |
+| [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) | **固件构建方案参考**。提供面向 Qualcomm IPQ807x、IPQ60xx 平台的自动化构建实践，包括 GitHub Actions 构建流程、设备配置组织方式、软件包集成和固件发布流程。本仓库根据自身目标设备需求维护独立配置。 |
 
-构建过程中还会使用 [nss-packages](https://github.com/JuliusBairaktaris/nss-packages) feed，并固定本次构建所使用的 NSS feed 提交，以便记录构建输入。
+### 上游关系
+
+- `openwrt-ppe-nss` 提供固件所使用的 OpenWrt 源码及 PPE/NSS 相关功能支持。
+- `Qualcommax_NSS_Builder` 提供构建流程和设备配置方面的参考；本仓库并非其预编译固件的简单镜像，而是针对 **京东云无线宝 RE-SS-01** 维护自己的配置与自动化构建。
+- 构建过程中还会使用 [nss-packages](https://github.com/JuliusBairaktaris/nss-packages) feed。具体源码分支及提交版本以每次构建工作流记录为准。
+
+上游项目的源码、配置和构建脚本可能持续变化。本仓库会根据目标设备的兼容性和实际构建需求选择性同步或调整，不保证与上游保持逐文件同步。
 
 ## 本仓库做了什么
 
