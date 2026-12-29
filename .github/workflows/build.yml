@@ -170,7 +170,7 @@ jobs:
             ccache-${{ env.RELEASE_PREFIX }}-
 
       - name: Fix Toolchain Timestamp
-        if: steps.cache_toolchain.outputs.cache-hit == 'true'
+        if: steps.cache_toolchain.outputs.cache-hit != ''
         run: |
           echo "Fixing toolchain stamps..."
           find "${{ env.BUILD_DIR }}/staging_dir/tool"* -name "*.stamp*" -exec touch {} + || true
