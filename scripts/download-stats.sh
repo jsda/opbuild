@@ -46,8 +46,21 @@ live="$(jq --argjson f "$folds" '
 
 # Matrix jobs and the two workflows update the file concurrently; the PUT is
 # conditional on the sha read here, so on a conflict start over.
+# Bootstrap a missing file on the existing orphan stats branch.
+if ! cur="$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH" 2>/dev/null)"; then
+  initial='{"schemaVersion":1,"label":"Downloads","message":"0","color":"blue","pruned":0}'
+  log::warn "$FILE is missing on $BRANCH; initializing it"
+  if gh api -X PUT "repos/$REPO/contents/$FILE" --silent \
+    -f branch="$BRANCH" -f message="initialize download statistics" \
+    -f content="$(printf '%s\\n' "$initial" | base64 -w0)"; then
+    cur="$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH")"
+  else
+    # Another workflow may have initialized it concurrently.
+    cur="$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH")" || log::die "cannot initialize $FILE on $BRANCH (branch missing or API failure)"
+  fi
+fi
+
 for attempt in 1 2 3 4 5; do
-  cur="$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH")"
   old="$(jq -r '.content' <<<"$cur" | base64 -d | jq -c .)"
   pruned="$(jq '.pruned' <<<"$old")"
   [[ "$pruned" =~ ^[0-9]+$ ]] || log::die "$FILE on $BRANCH has no numeric .pruned"
@@ -69,5 +82,6 @@ for attempt in 1 2 3 4 5; do
   fi
   log::warn "update conflict (attempt $attempt); retrying"
   sleep "$attempt"
+  cur="$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH")"
 done
 log::die "could not update $FILE on $BRANCH"
