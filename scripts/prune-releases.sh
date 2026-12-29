@@ -73,7 +73,9 @@ fi
 
 # Deleting a release drops its download counts; fold them into the lifetime
 # total first, and never delete unaccounted.
-bash "$(dirname -- "$0")/download-stats.sh" "${to_delete[@]}"
+if ! bash "$(dirname -- "$0")/download-stats.sh" "${to_delete[@]}"; then
+  log::warn "download statistics update failed; continuing release cleanup"
+fi
 
 failed=0
 for tag in "${to_delete[@]}"; do
