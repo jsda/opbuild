@@ -52,7 +52,7 @@ if ! cur="$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH" 2>/dev/null)"; then
   log::warn "$FILE is missing on $BRANCH; initializing it"
   if gh api -X PUT "repos/$REPO/contents/$FILE" --silent \
     -f branch="$BRANCH" -f message="initialize download statistics" \
-    -f content="$(printf '%s\\n' "$initial" | base64 -w0)"; then
+    -f content="$(printf '%s\n' "$initial" | base64 -w0)"; then
     cur="$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH")"
   else
     # Another workflow may have initialized it concurrently.
